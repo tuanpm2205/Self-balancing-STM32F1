@@ -1,10 +1,10 @@
 --cpu Cortex-M3
 "xecanbang\startup_stm32f103xb.o"
+"xecanbang\dht11.o"
+"xecanbang\nrf24l01p_m.o"
 "xecanbang\main.o"
 "xecanbang\stm32f1xx_it.o"
 "xecanbang\stm32f1xx_hal_msp.o"
-"xecanbang\nrf24l01p.o"
-"xecanbang\dht11.o"
 "xecanbang\stm32f1xx_hal_gpio_ex.o"
 "xecanbang\stm32f1xx_hal_i2c.o"
 "xecanbang\stm32f1xx_hal.o"

@@ -22,7 +22,9 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "math.h"
-#include "NRF24L01P.h"
+#include "stdio.h"
+#include "nrf24l01p_m.h"
+#include "string.h"
 #include "DHT11.h"
 /* USER CODE END Includes */
 
@@ -64,33 +66,33 @@ float Ki = 2000;          // (I)ntegral Tuning Parameter
 float Kd =5;          // (D)erivative Tuning Parameter
 -----------------------
 */
-
-float Kp_a =300;          // (P)roportional Tuning Parameter
-float Ki_a = 0;          // (I)ntegral Tuning Parameter        
-float Kd_a = 0.4;          // (D)erivative Tuning Parameter  
-
+/*
 float Kp_p =0.04;//0.05;          // (P)roportional Tuning Parameter
-float Ki_p = 0;          // (I)ntegral Tuning Parameter        
-float Kd_p = 0.0001;//0.001;          // (D)erivative Tuning Parameter
+float Ki_p = 0.001;          // (I)ntegral Tuning Parameter        
+float Kd_p = 0.0025;//0.001;          // (D)erivative Tuning Parameter
 float iTerm_p = 0;       // Used to accumulate error (integral)
-float lastTime_p = 0;    // Records the time the function was last called
-float maxPID_p = 30;    // The maximum value that can be output
+float maxPID_p = 15;    // The maximum value that can be output
 float oldValue_p = 0;    // The last sensor value
 float targetValue_p = 0;
-float pwmDead_p = 0;
+*/
 //---------------------------------------
+float Kp_a =300;          // (P)roportional Tuning Parameter
+//float Ki_a = 0.01;          // (I)ntegral Tuning Parameter     
+float Ki_a = 50;          // (I)ntegral Tuning Parameter    
+float Kd_a = 0.4;          // (D)erivative Tuning Parameter  
+
 float iTerm_a = 0;       // Used to accumulate error (integral)
-float lastTime_a = 0;    // Records the time the function was last called
 float maxPID_a = 999;    // The maximum value that can be output
 float oldValue_a = 0;    // The last sensor value
 float targetValue_a = 0;
-float pwmDead_a = 0;
+
+float setup_a = 4.4;
+
+float time_baseoftimer = 64000;
 
 short encoder = 0;
+float position = 0;
 
-int count_dht = 0;
-int count_dht_current = 0;
-int count_dht_last = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -106,11 +108,13 @@ static void MX_TIM4_Init(void);
 uint8_t MPU6050Init(void);
 void MPU6050ReadG(void);
 void MPU6050ReadA(void);
+void NRF24_Client_IRQ_Handler(void);
 void filter(float AX, float AY, float AZ, float GX, float GY, float GZ,uint16_t dt);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+
 uint8_t MPU6050Init(void){
 	uint8_t check;
 	uint8_t mData;
@@ -151,8 +155,8 @@ void MPU6050ReadA(void){
 }
 void filter(float AX, float AY, float AZ, float GX, float GY, float GZ,uint16_t dt){
 	
-	float pitchG = pitch + GX*(dt/64000.0f);
-	float rollG = roll + GY*(dt/64000.0f);
+	float pitchG = pitch + GX*(dt/time_baseoftimer);
+	float rollG = roll + GY*(dt/time_baseoftimer);
 	
 	float pitchA = atan2(AY, sqrt(AX*AX + AZ * AZ))*RTD;
 	float rollA = atan2(AX, sqrt(AY*AY + AZ*AZ))*RTD;
@@ -181,65 +185,40 @@ void Update_PWM(int16_t pwm){
 		htim2.Instance->CCR2 = 0;
 		htim2.Instance->CCR3 = pwm;
 		htim2.Instance->CCR4 = 0;
-		return;
-	}
+	}else{
 	htim2.Instance->CCR1 = 0;
 	htim2.Instance->CCR2 = -pwm;
 	htim2.Instance->CCR3 = 0;
 	htim2.Instance->CCR4 = -pwm;
+	}
 }
 int16_t pid_angle(float target, float current,int64_t dt) {
-	// Calculate the time since function was last called
-	float dT = (float)dt/64000.0f;
-
-	// Calculate error between target and current values
+	float dT = (float)dt/time_baseoftimer;
 	float error = target - current;
-
-	// Calculate the integral term
 	iTerm_a += error * dT;
 	if(iTerm_a > 0.7) iTerm_a = 0.7;
 	if(iTerm_a < -0.7) iTerm_a = -0.7;
-	// Calculate the derivative term (using the simplification)
 	float dTerm = (oldValue_a - current) / dT;
-
-	// Set old variable to equal new ones
 	oldValue_a = current;
-
-	// Multiply each term by its constant, and add it all up
 	float result = (error * Kp_a) + (iTerm_a * Ki_a) + (dTerm * Kd_a);
-
-	// Limit PID value to maximum values
 	if (result > maxPID_a) result = maxPID_a;
 	else if (result < -maxPID_a) result = -maxPID_a;
-
 	return (int16_t)result;
-}
+}/*
 int16_t pid_position(float target, float current,int64_t dt) {
-	// Calculate the time since function was last called
-	float dT = (float)dt/64000.0f;
-
-	// Calculate error between target and current values
+	float dT = (float)dt/time_baseoftimer;
 	float error = target - current;
-
-	// Calculate the integral term
 	iTerm_p += error * dT;
 	if(iTerm_p > 1) iTerm_p = 1;
 	if(iTerm_p < -1) iTerm_p = -1;
-	// Calculate the derivative term (using the simplification)
 	float dTerm = (oldValue_p - current) / dT;
-
-	// Set old variable to equal new ones
 	oldValue_p = current;
-
-	// Multiply each term by its constant, and add it all up
 	float result = -((error * Kp_p) + (iTerm_p * Ki_p) + (dTerm * Kd_p));
-
-	// Limit PID value to maximum values
 	if (result > maxPID_p) result = maxPID_p;
 	else if (result < -maxPID_p) result = -maxPID_p;
-
 	return (int16_t)result;
 }
+*/
 /* USER CODE END 0 */
 
 /**
@@ -283,38 +262,34 @@ int main(void)
 	HAL_TIM_Base_Start(&htim1);
 	HAL_TIM_Base_Start(&htim4);
 	HAL_TIM_Encoder_Start(&htim3, TIM_CHANNEL_1 | TIM_CHANNEL_2);
-	HAL_GPIO_WritePin(GPIOB,GPIO_PIN_2,1);
-	HAL_Delay(500);
 	DHT11_Read();
-	HAL_GPIO_WritePin(GPIOB,GPIO_PIN_2,0);
-	uint16_t x = 0;
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-uint32_t lastLoop = 0;
-const uint32_t loopInterval = 10;
-
-uint32_t lastDHT = 0;
-const uint32_t DHTInterval = 4000; 
-	while (1){
+	
+	uint32_t lastLoop = 0;
+	uint8_t loopInterval = 10;
+  while (1)
+  {
 		uint32_t now = HAL_GetTick();
 		if (now - lastLoop >= loopInterval){
 			lastLoop = now;
 
 			encoder = __HAL_TIM_GET_COUNTER(&htim3);
-			x = htim1.Instance->CNT;
-			htim1.Instance->CNT = 0;
 
 			MPU6050ReadG();
 			MPU6050ReadA();
-			filter(AX, AY, AZ, GX, GY, GZ, x);
+			filter(AX, AY, AZ, GX, GY, GZ, htim1.Instance->CNT);
 
-			targetValue_a = pid_position(targetValue_p, encoder, x) + 4.4;
-			int16_t pwmvalue = pid_angle(targetValue_a, pitch, x);
+			//targetValue_a = pid_position(targetValue_p, encoder, htim1.Instance->CNT) + setup_a;
+			int16_t pwmvalue = pid_angle(targetValue_a + setup_a, pitch, htim1.Instance->CNT);
+			htim1.Instance->CNT = 0;
 			Update_PWM(pwmvalue);
-
-			if (pitch > 60 || pitch < -60){
+			
+			
+			
+			if (pitch > 70 || pitch < -70){
 				HAL_TIM_PWM_Stop(&htim2, TIM_CHANNEL_1);
 				HAL_TIM_PWM_Stop(&htim2, TIM_CHANNEL_2);
 				HAL_TIM_PWM_Stop(&htim2, TIM_CHANNEL_3);
@@ -322,12 +297,10 @@ const uint32_t DHTInterval = 4000;
 				while (1);
 			}
 		}
-		if (now - lastDHT >= DHTInterval){
-			lastDHT = now;
-			DHT11_Read();
-		}		
-	}
+    /* USER CODE END WHILE */
 
+    /* USER CODE BEGIN 3 */
+  }
   /* USER CODE END 3 */
 }
 
@@ -688,6 +661,22 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : PA9 */
+  GPIO_InitStruct.Pin = GPIO_PIN_9;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
+  GPIO_InitStruct.Pull = GPIO_PULLDOWN;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : PA10 PA11 */
+  GPIO_InitStruct.Pin = GPIO_PIN_10|GPIO_PIN_11;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLDOWN;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+
+  /* EXTI interrupt init*/
+  HAL_NVIC_SetPriority(EXTI9_5_IRQn, 2, 0);
+  HAL_NVIC_EnableIRQ(EXTI9_5_IRQn);
 
 /* USER CODE BEGIN MX_GPIO_Init_2 */
 /* USER CODE END MX_GPIO_Init_2 */
